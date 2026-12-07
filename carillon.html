@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Carillon 3D v1.0</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: quiet, crafted, a bell tower at dusk
+   IDEA: the carillon cabin — a baton clavier wired up to a frame of bronze bells
+   PICTURE: the whole working instrument in 3D, clappers swinging, wires lighting up
+   COLOUR and TYPE: slate night, bronze bells, verdigris accent; Cinzel title, Inter body
+   LAYOUT: full-bleed scene, control panel at right, transport along the bottom */
+:root{color-scheme:dark;--bg:#0d171c;--panel:rgba(14,24,29,.92);--line:#2a3d44;--ink:#e7eef0;--mute:#9db1b6;--bronze:#c99a5b;--verd:#5fb3a5;--err:#ff8f7a}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow:hidden}
+#stage{position:fixed;inset:0}
+#c{display:block;width:100%;height:100%;cursor:grab;touch-action:none}
+#c:active{cursor:grabbing}
+#tip{position:fixed;pointer-events:none;padding:4px 10px;border-radius:6px;background:rgba(10,18,22,.9);border:1px solid var(--line);font:600 16px Inter,sans-serif;color:var(--bronze);display:none;white-space:nowrap}
+#panel{position:fixed;top:12px;right:12px;bottom:96px;width:390px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 20px;overflow-y:auto;backdrop-filter:blur(6px)}
+#panel.hide{display:none}
+h1{font:700 30px/1.05 Cinzel,serif;margin:0 0 4px;color:var(--bronze);letter-spacing:.02em}
+.sub{color:var(--mute);font-size:15px;margin:0 0 14px}
+h2{font:600 15px Inter,sans-serif;color:var(--verd);margin:18px 0 8px}
+label{font-size:15px;color:var(--mute)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+button,.btn,select,input[type=number]{font:500 15px Inter,sans-serif;color:var(--ink);background:#1b2c33;border:1px solid #3a5560;border-radius:8px;min-height:40px;padding:0 14px;cursor:pointer}
+button:hover,.btn:hover{border-color:var(--verd)}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,.btn:focus-within{outline:2px solid var(--verd);outline-offset:2px}
+.primary{background:var(--bronze);color:#1a1208;border-color:var(--bronze);font-weight:600}
+.primary:hover{border-color:#fff}
+input[type=number]{width:84px;padding:0 8px;cursor:text}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+.btn{display:inline-flex;align-items:center}
+textarea{width:100%;height:150px;resize:vertical;background:#0a1317;color:var(--ink);border:1px solid #3a5560;border-radius:8px;padding:10px;font:15px/1.45 ui-monospace,Consolas,monospace}
+#msg{font-size:15px;min-height:22px;margin:8px 0 0;color:var(--mute)}
+#msg.err{color:var(--err)}
+#chans{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:15px}
+#chans label{color:var(--ink);display:flex;gap:6px;align-items:center}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--verd)}
+input[type=range]{accent-color:var(--bronze);width:140px}
+details{margin-top:8px;font-size:15px;color:var(--mute)}
+summary{cursor:pointer;color:var(--ink)}
+code{font-family:ui-monospace,Consolas,monospace;color:var(--bronze)}
+#transport{position:fixed;left:12px;right:414px;bottom:12px;height:72px;background:var(--panel);border:1px solid var(--line);border-radius:14px;display:flex;align-items:center;gap:12px;padding:0 16px;backdrop-filter:blur(6px)}
+#transport.wide{right:12px}
+#play{width:96px}
+#title{font:600 15px Inter,sans-serif;color:var(--bronze);max-width:22ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#bar{flex:1;height:12px;background:#1b2c33;border-radius:6px;cursor:pointer;position:relative;border:1px solid #3a5560}
+#fill{position:absolute;left:0;top:0;bottom:0;width:0;background:linear-gradient(90deg,var(--verd),var(--bronze));border-radius:6px}
+#time{font:500 15px ui-monospace,Consolas,monospace;color:var(--mute);white-space:nowrap}
+#toggle{position:fixed;top:12px;right:414px}
+#toggle.wide{right:12px}
+#drop{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(10,20,24,.75);font:700 34px Cinzel,serif;color:var(--bronze);border:4px dashed var(--verd)}
+@media(max-width:820px){
+ #panel{top:auto;left:8px;right:8px;bottom:88px;width:auto;max-height:55vh}
+ #transport{left:8px;right:8px}#toggle{right:8px}
+ #title{display:none}
+}
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="c"></canvas></div>
+<div id="tip"></div>
+<button id="toggle" title="Show or hide the panel">Panel</button>
+
+<aside id="panel">
+  <h1>Carillon <span style="font:500 15px Inter,sans-serif;color:var(--mute)">v1.0</span></h1>
+  <p class="sub">Drag to orbit, right-drag to pan, wheel to zoom. Click a bell, a baton or a comb tooth to play it.</p>
+
+  <h2>Load music</h2>
+  <div class="row">
+    <label class="btn primary">Open MIDI or .txt<input type="file" id="file" accept=".mid,.midi,.kar,.txt,audio/midi"></label>
+    <span style="font-size:15px;color:var(--mute)">or drop a file anywhere</span>
+  </div>
+  <div id="chanBox" style="display:none">
+    <h2>MIDI channels</h2>
+    <div id="chans"></div>
+  </div>
+
+  <h2>Text notation</h2>
+  <div class="row">
+    <select id="preset" aria-label="Example songs">
+      <option value="">Examples…</option>
+      <option value="west">Westminster Quarters</option>
+      <option value="ode">Ode to Joy</option>
+      <option value="yours">Your example</option>
+    </select>
+    <label>Steps/min <input type="number" id="bpm" value="120" min="10" max="1200"></label>
+  </div>
+  <textarea id="txt" spellcheck="false" aria-label="Notation"></textarea>
+  <div class="row">
+    <button id="loadTxt" class="primary">Load text</button>
+    <select id="octConv" aria-label="Octave numbering">
+      <option value="-1">C4 = middle C</option>
+      <option value="-2">C3 = middle C</option>
+    </select>
+  </div>
+  <details>
+    <summary>Notation rules</summary>
+    <p><code>;</code> ends a time step, <code>,</code> or a space joins notes into a chord, an empty step (<code>;;</code>) is a rest. Every step lasts the same time, since a bell's ring can't be shortened.</p>
+    <p>Notes: <code>C3</code> <code>D#2</code> <code>Gb3</code> <code>Bb4</code>. A rest can also be written <code>-</code> or <code>r</code>. Add <code>tempo=90</code> anywhere to set steps per minute. <code>//</code> starts a comment. If the text has no <code>;</code> at all, each line is one step.</p>
+  </details>
+  <p id="msg"></p>
+
+  <h2>Instrument</h2>
+  <div class="row">
+    <select id="inst" aria-label="Instrument">
+      <option value="carillon">Carillon</option>
+      <option value="box">Music box</option>
+    </select>
+    <select id="rangeMode" aria-label="Range">
+      <option value="fit">Fit the song</option>
+      <option value="std">Standard range (fold notes)</option>
+    </select>
+  </div>
+  <div class="row">
+    <label>Transpose</label>
+    <button id="tDown" aria-label="Transpose down">−</button>
+    <span id="tVal" style="min-width:3ch;text-align:center">0</span>
+    <button id="tUp" aria-label="Transpose up">+</button>
+  </div>
+  <div class="row"><label>Volume <input type="range" id="vol" min="0" max="1.5" step="0.01" value="0.9"></label></div>
+  <div class="row"><label>Reverb <input type="range" id="rev" min="0" max="1" step="0.01" value="0.4"></label></div>
+  <div class="row">
+    <label id="wireRow" style="display:flex;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" id="wires" checked> Wires</label>
+    <label style="display:flex;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" id="spin"> Auto-rotate</label>
+  </div>
+  <p id="info" style="font-size:15px;color:var(--mute);margin:6px 0 0"></p>
+</aside>
+
+<div id="transport">
+  <button id="play" class="primary">Play</button>
+  <button id="stop">Stop</button>
+  <span id="title"></span>
+  <div id="bar" title="Click to seek"><div id="fill"></div></div>
+  <span id="time">0:00 / 0:00</span>
+  <label style="white-space:nowrap">Speed <input type="range" id="speed" min="0.25" max="2" step="0.05" value="1" style="width:100px"></label>
+  <span id="spdVal" style="font-size:15px;color:var(--mute);width:4ch">100%</span>
+</div>
+<div id="drop">Drop MIDI or text file</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+let octOff = -1;
+const nameOf = m => NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) + octOff);
+const PRESETS = {
+  west: "// Westminster Quarters, then the hour bell\ntempo=100\nE4; G#4; F#4; B3;;;\nE4; F#4; G#4; E4;;;\nG#4; E4; F#4; B3;;;\nB3; F#4; G#4; E4;;;;;\nE3,E2;;;; E3,E2;;;; E3,E2;",
+  ode: "// Ode to Joy (one step = an eighth note)\ntempo=260\nE4,C3;;E4;;F4;;G4;;  G4,G2;;F4;;E4;;D4;;\nC4,A2;;C4;;D4;;E4;;  E4,C3;;;D4;D4,G2;;;;\nE4,C3;;E4;;F4;;G4;;  G4,G2;;F4;;E4;;D4;;\nC4,A2;;C4;;D4;;E4;;  D4,G2;;;C4;C4,C3,G3;;;;",
+  yours: "C3,E3,G3; G2;; D#2, F#3; Gb3;"
+};
+
+/* ---------------- audio ---------------- */
+let ac = null, bus, wet, master;
+const voices = new Map();
+function makeIR(sec){
+  const r = ac.sampleRate, n = r * sec | 0, b = ac.createBuffer(2, n, r);
+  for (let c = 0; c < 2; c++){ const d = b.getChannelData(c);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3.2); }
+  return b;
+}
+let noiseBuf;
+function initAudio(){
+  if (ac) return;
+  ac = new (window.AudioContext || window.webkitAudioContext)();
+  const comp = ac.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 5;
+  master = ac.createGain(); master.gain.value = +$('vol').value;
+  bus = ac.createGain();
+  const conv = ac.createConvolver(); conv.buffer = makeIR(3.5);
+  wet = ac.createGain(); wet.gain.value = +$('rev').value;
+  bus.connect(comp); bus.connect(conv); conv.connect(wet); wet.connect(comp);
+  comp.connect(master); master.connect(ac.destination);
+  noiseBuf = ac.createBuffer(1, ac.sampleRate * 0.2 | 0, ac.sampleRate);
+  const nd = noiseBuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+}
+// minor-third bell partials: hum, prime, tierce, quint, nominal, and upper partials
+// music box: cantilever-tine partials (1, 6.27, 17.55) plus a little harmonic colour
+const PART = {
+  carillon: [[0.5,.5,1],[1,.75,.7],[1.183,.5,.55],[1.506,.2,.45],[2,.55,.35],[2.514,.16,.25],[2.662,.1,.22],[3.011,.12,.18],[4.166,.06,.12],[5.433,.035,.08]],
+  box: [[1,1,1],[2,.07,.45],[3,.03,.3],[6.27,.22,.14],[17.55,.06,.05]]
+};
+let inst = 'carillon';
+const ringTime = m => { const f = 440 * Math.pow(2, (m - 69) / 12);
+  return inst === 'box' ? Math.min(5, Math.max(0.9, 3.2 * Math.sqrt(523 / f))) : Math.min(9, Math.max(1.4, 7 * Math.sqrt(220 / f))); };
+function ring(m, vel, when, pan){
+  const f = 440 * Math.pow(2, (m - 69) / 12), T = ringTime(m), amp = (inst === 'box' ? 0.11 : 0.09) * (0.35 + 0.65 * vel);
+  const PARTIALS = PART[inst];
+  const out = ac.createGain();
+  const p = ac.createStereoPanner ? ac.createStereoPanner() : null;
+  if (p){ p.pan.value = Math.max(-0.8, Math.min(0.8, pan)); out.connect(p); p.connect(bus); } else out.connect(bus);
+  const old = voices.get(m);
+  if (old) old.gain.setTargetAtTime(0, when, 0.12);
+  voices.set(m, out);
+  for (const [r, a, dk] of PARTIALS){
+    const pf = f * r; if (pf > ac.sampleRate * 0.45 || pf < 25) continue;
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.value = pf; o.detune.value = (Math.random() - 0.5) * 4;
+    const end = when + T * dk;
+    g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(a * amp, when + 0.003);
+    g.gain.exponentialRampToValueAtTime(1e-4, end);
+    o.connect(g); g.connect(out); o.start(when); o.stop(end + 0.05);
+  }
+  const n = ac.createBufferSource(), bp = ac.createBiquadFilter(), ng = ac.createGain();
+  n.buffer = noiseBuf; bp.type = 'bandpass'; bp.frequency.value = Math.min(9000, f * (inst === 'box' ? 4 : 3.2)); bp.Q.value = 3;
+  ng.gain.setValueAtTime(amp * (inst === 'box' ? 0.8 : 1.5) * vel, when); ng.gain.exponentialRampToValueAtTime(1e-4, when + (inst === 'box' ? 0.02 : 0.05));
+  n.connect(bp); bp.connect(ng); ng.connect(out); n.start(when); n.stop(when + 0.06);
+  setTimeout(() => { if (voices.get(m) === out) voices.delete(m); out.disconnect(); }, (when - ac.currentTime + T + 0.5) * 1000);
+}
+
+/* ---------------- scene ---------------- */
+const canvas = $('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene();
+const cam = new THREE.PerspectiveCamera(42, 1, 0.1, 300);
+scene.fog = new THREE.Fog(0x14242b, 45, 110);
+{ const cv = document.createElement('canvas'); cv.width = 4; cv.height = 512; const g = cv.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, 512);
+  gr.addColorStop(0, '#060d13'); gr.addColorStop(0.55, '#16303a'); gr.addColorStop(0.8, '#3c5a5c'); gr.addColorStop(1, '#1a2a2e');
+  g.fillStyle = gr; g.fillRect(0, 0, 4, 512);
+  const t = new THREE.CanvasTexture(cv); t.encoding = THREE.sRGBEncoding; scene.background = t; }
+{ const pos = []; for (let i = 0; i < 600; i++){ const u = Math.random() * 2 * Math.PI, v = Math.random() * 0.9 + 0.1;
+    pos.push(120 * Math.cos(u) * Math.sqrt(1 - v * v), 120 * v, 120 * Math.sin(u) * Math.sqrt(1 - v * v)); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xcfe4ff, size: 0.35, fog: false }))); }
+// environment map for metal reflections
+{ const pm = new THREE.PMREMGenerator(renderer), es = new THREE.Scene();
+  const sg = new THREE.SphereGeometry(10, 32, 16), cols = [], c = new THREE.Color();
+  const pa = sg.attributes.position;
+  for (let i = 0; i < pa.count; i++){ const y = pa.getY(i) / 10; c.setRGB(0.15 + 0.35 * Math.max(0, y), 0.22 + 0.4 * Math.max(0, y), 0.26 + 0.45 * Math.max(0, y)); if (y < 0) c.setRGB(0.12, 0.09, 0.07); cols.push(c.r, c.g, c.b); }
+  sg.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+  es.add(new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+  const warm = new THREE.Mesh(new THREE.PlaneGeometry(6, 3), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 2.6, 1.4), side: THREE.DoubleSide }));
+  warm.position.set(0, 2, 9); warm.lookAt(0, 0, 0); es.add(warm);
+  const cool = warm.clone(); cool.material = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.2, 1.8, 2.4), side: THREE.DoubleSide });
+  cool.position.set(-8, 6, -4); cool.lookAt(0, 0, 0); es.add(cool);
+  scene.environment = pm.fromScene(es, 0.04).texture; }
+scene.add(new THREE.HemisphereLight(0x9cc3d0, 0x2b2420, 0.55));
+const moon = new THREE.DirectionalLight(0xc8dcff, 0.9); moon.position.set(10, 24, 14); moon.castShadow = true;
+moon.shadow.mapSize.set(2048, 2048); Object.assign(moon.shadow.camera, { left: -16, right: 16, top: 20, bottom: -6, near: 1, far: 70 });
+moon.shadow.bias = -0.0005; scene.add(moon);
+const lantern = new THREE.PointLight(0xffb070, 1.6, 16, 1.6); lantern.position.set(0, 3, 5); scene.add(lantern);
+const lantern2 = new THREE.PointLight(0xffa860, 1.2, 22, 1.5); scene.add(lantern2);
+
+const stone = new THREE.MeshStandardMaterial({ color: 0x5c5650, roughness: 0.92, metalness: 0 });
+const wood = new THREE.MeshStandardMaterial({ color: 0x5a3a22, roughness: 0.75 });
+const woodLight = new THREE.MeshStandardMaterial({ color: 0xc8a174, roughness: 0.55 });
+const woodDark = new THREE.MeshStandardMaterial({ color: 0x2e1d12, roughness: 0.6 });
+const iron = new THREE.MeshStandardMaterial({ color: 0x2a2a2c, metalness: 0.8, roughness: 0.45 });
+[stone, wood, woodLight, woodDark, iron].forEach(m => m.color.convertSRGBToLinear());
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), stone); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+
+// bell profile: outer surface down to the lip, then inner surface back up
+const prof = [[0,1.03],[.2,1.02],[.27,.97],[.29,.84],[.3,.66],[.34,.44],[.4,.26],[.47,.12],[.525,.03],[.535,0],[.48,0],[.44,.08],[.37,.2],[.3,.42],[.265,.66],[.25,.88],[.19,.94],[0,.95]].map(p => new THREE.Vector2(p[0], p[1]));
+const bellGeo = new THREE.LatheGeometry(prof, 48);
+const crownGeo = new THREE.CylinderGeometry(0.09, 0.12, 0.14, 12); crownGeo.translate(0, 1.09, 0);
+const rodGeo = new THREE.CylinderGeometry(0.018, 0.018, 1, 6); rodGeo.translate(0, -0.5, 0);
+const ballGeo = new THREE.SphereGeometry(1, 16, 12);
+const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+const SHARED = new Set([bellGeo, crownGeo, rodGeo, ballGeo, boxGeo]);
+const SHARED_MAT = new Set([stone, wood, woodLight, woodDark, iron]);
+const HIT_A = 0.41;
+
+let rig = null, bells = [], bellByMidi = new Map(), wireGeo = null, wireLines = null, rangeLo = 48, rangeHi = 96;
+const box = (w, h, d, mat, x, y, z, parent) => { const m = new THREE.Mesh(boxGeo, mat); m.scale.set(w, h, d); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; parent.add(m); return m; };
+const isBlack = m => [1,3,6,8,10].includes(((m % 12) + 12) % 12);
+
+function newRig(lo, hi){
+  if (rig){ rig.traverse(o => { if (o.geometry && !SHARED.has(o.geometry)) o.geometry.dispose(); if (o.material && !SHARED_MAT.has(o.material)) o.material.dispose(); }); scene.remove(rig); }
+  rig = new THREE.Group(); scene.add(rig); bells = []; bellByMidi.clear(); rangeLo = lo; rangeHi = hi;
+  wireGeo = null; wireLines = null; drum = null; pins = null; fan = null; crank = null;
+}
+const lin = hex => new THREE.Color(hex).convertSRGBToLinear();
+const shadowFit = (r, top) => { Object.assign(moon.shadow.camera, { left: -r, right: r, top, bottom: -r * 0.4 }); moon.shadow.camera.updateProjectionMatrix(); };
+const floorStone = floor.material, floorTable = new THREE.MeshStandardMaterial({ color: lin(0x3a2418), roughness: 0.55 });
+function build(lo, hi){ inst === 'box' ? buildMusicBox(lo, hi) : buildCarillon(lo, hi); }
+
+/* ---------- music box ---------- */
+let drum = null, pins = null, fan = null, crank = null;
+const MB = { s: 0.085, R: 0.38, yD: 0.62, bp: 0.5, omega: 0.9 };
+const MAXPINS = 4000;
+function buildMusicBox(lo, hi){
+  newRig(lo, hi); floor.material = floorTable; shadowFit(6, 6);
+  const n = hi - lo + 1, { s, R, yD, bp } = MB;
+  const combW = n * s, drumLen = combW + 0.12;
+  const Rt = R + 0.035, tipY = yD + Rt * Math.cos(bp), tipZ = Rt * Math.sin(bp);
+  const Lmax = 1.25, Lmin = 0.5, zEnd = tipZ + Lmax + 0.35;
+  const honey = new THREE.MeshStandardMaterial({ color: lin(0xd8a05e), roughness: 0.5 });
+  const trim = new THREE.MeshStandardMaterial({ color: lin(0x8a4f2a), roughness: 0.45 });
+  const velvet = new THREE.MeshStandardMaterial({ color: lin(0x9c1f3a), roughness: 1 });
+  const brass = new THREE.MeshStandardMaterial({ color: lin(0xd9a84e), metalness: 0.95, roughness: 0.28 });
+  const steel = new THREE.MeshStandardMaterial({ color: lin(0xc9d0d8), metalness: 1, roughness: 0.22 });
+  const cast = new THREE.MeshStandardMaterial({ color: lin(0x3b3f44), metalness: 0.7, roughness: 0.5 });
+  const rose = new THREE.MeshStandardMaterial({ color: lin(0xe8667f), roughness: 0.45, side: THREE.DoubleSide });
+  // case
+  const Wb = drumLen + 2.1, zb = -R - 0.5, zf = zEnd + 0.3, Db = zf - zb, zc = (zb + zf) / 2, Hb = 1.22, T = 0.1;
+  box(Wb, 0.12, Db, honey, 0, 0.06, zc, rig);
+  box(Wb, Hb, T, honey, 0, Hb / 2, zb + T / 2, rig); box(Wb, Hb, T, honey, 0, Hb / 2, zf - T / 2, rig);
+  box(T, Hb, Db, honey, -Wb / 2 + T / 2, Hb / 2, zc, rig); box(T, Hb, Db, honey, Wb / 2 - T / 2, Hb / 2, zc, rig);
+  box(Wb + 0.06, 0.06, 0.16, trim, 0, Hb, zf - 0.05, rig); box(Wb + 0.06, 0.06, 0.16, trim, 0, Hb, zb + 0.05, rig);
+  box(0.16, 0.06, Db, trim, -Wb / 2 + 0.05, Hb, zc, rig); box(0.16, 0.06, Db, trim, Wb / 2 - 0.05, Hb, zc, rig);
+  box(Wb + 0.1, 0.08, Db + 0.1, trim, 0, 0.04, zc, rig);
+  const fl = box(Wb - 2 * T, 0.02, Db - 2 * T, velvet, 0, 0.13, zc, rig); fl.castShadow = false;
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]){ const f = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 10), brass); f.position.set(sx * (Wb / 2 - 0.15), 0.0, zc + sz * (Db / 2 - 0.15)); f.scale.y = 0.7; rig.add(f); }
+  box(0.7, 0.22, 0.02, brass, 0, Hb * 0.55, zb - 0.01, rig);
+  const kh = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.03, 12), cast); kh.rotation.x = Math.PI / 2; kh.position.set(0, Hb * 0.55, zb - 0.03); rig.add(kh);
+  // lid, hinged at the back and opened, with a heart on its inner face
+  const lid = new THREE.Group(); lid.position.set(0, Hb + 0.03, zf); lid.rotation.x = 1.9; rig.add(lid);
+  box(Wb + 0.06, 0.1, Db + 0.04, honey, 0, 0.05, -Db / 2, lid);
+  box(Wb - 0.4, 0.02, Db - 0.4, velvet, 0, -0.005, -Db / 2, lid);
+  { const hs = new THREE.Shape(), k = Math.min(Db, Wb) * 0.17;
+    hs.moveTo(0, -k); hs.bezierCurveTo(-k * 0.2, -k * 0.55, -k * 1.15, -k * 0.4, -k * 1.1, k * 0.25);
+    hs.bezierCurveTo(-k * 1.05, k * 0.85, -k * 0.25, k * 1.0, 0, k * 0.45);
+    hs.bezierCurveTo(k * 0.25, k * 1.0, k * 1.05, k * 0.85, k * 1.1, k * 0.25);
+    hs.bezierCurveTo(k * 1.15, -k * 0.4, k * 0.2, -k * 0.55, 0, -k);
+    const hg = new THREE.ExtrudeGeometry(hs, { depth: 0.03, bevelEnabled: true, bevelSize: 0.015, bevelThickness: 0.015, bevelSegments: 3 });
+    hg.rotateX(Math.PI / 2); hg.rotateY(Math.PI); const h = new THREE.Mesh(hg, rose); h.position.set(0, -0.02, -Db / 2); h.castShadow = true; lid.add(h); }
+  // bedplate, bearings, drum
+  box(drumLen + 1.6, 0.06, Db - 0.4, cast, 0, 0.17, zc, rig);
+  for (const sx of [-1, 1]){ box(0.08, yD - 0.1, 0.3, cast, sx * (drumLen / 2 + 0.08), (yD + 0.2) / 2, 0, rig); }
+  const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, drumLen + 0.4, 10), steel); axle.rotation.z = Math.PI / 2; axle.position.set(0, yD, 0); rig.add(axle);
+  drum = new THREE.Group(); drum.position.set(0, yD, 0); rig.add(drum);
+  const dg = new THREE.CylinderGeometry(R, R, drumLen, 64, 1, false); dg.rotateZ(Math.PI / 2);
+  const dm = new THREE.Mesh(dg, brass); dm.castShadow = true; drum.add(dm);
+  for (const sx of [-1, 1]){ const g = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.04, R + 0.04, 0.05, 48), brass); g.rotation.z = Math.PI / 2; g.position.x = sx * drumLen / 2; drum.add(g); }
+  { const sg = new THREE.Mesh(new THREE.BoxGeometry(drumLen, 0.004, 0.02), cast); sg.position.y = R; drum.add(sg); } // seam shows the rotation
+  const pg = new THREE.CylinderGeometry(0.014, 0.014, 0.06, 6); pg.translate(0, R + 0.025, 0);
+  pins = new THREE.InstancedMesh(pg, steel, MAXPINS); pins.count = 0; pins.castShadow = true; drum.add(pins);
+  // comb: teeth with tips along the drum and a stepped plate behind
+  const combX0 = -combW / 2;
+  for (let i = 0; i < n; i++){
+    const m = lo + i, x = -combX0 - s * (i + 0.5), u = n > 1 ? i / (n - 1) : 0, L = Lmax - (Lmax - Lmin) * Math.pow(u, 0.8), root = tipZ + L;
+    const plate = box(s + 0.002, 0.07, zEnd - root, steel, x, tipY + 0.0125, (root + zEnd) / 2, rig); plate.castShadow = false;
+    const pivot = new THREE.Group(); pivot.position.set(x, tipY + 0.0125, root); rig.add(pivot);
+    const mat = new THREE.MeshStandardMaterial({ color: lin(0xd4dae2), metalness: 1, roughness: 0.2, emissive: lin(0x9fe8ff), emissiveIntensity: 0 });
+    const tooth = new THREE.Mesh(boxGeo, mat); tooth.scale.set(s * 0.72, 0.025, L); tooth.position.z = -L / 2; tooth.castShadow = true; pivot.add(tooth);
+    if (u < 0.3){ const w = new THREE.Mesh(boxGeo, cast); w.scale.set(s * 0.6, 0.05, 0.12 + 0.12 * (1 - u / 0.3)); w.position.set(0, -0.035, -L + 0.12); pivot.add(w); }
+    tooth.userData.m = m;
+    const b = { m, hits: [], T: ringTime(m), mesh: tooth, mat, pivot, pick: [tooth], pan: -x / (combW / 2 + 0.01) * 0.6, x, fv: 11 + 12 * u };
+    bells.push(b); bellByMidi.set(m, b);
+  }
+  box(combW + 0.1, tipY - 0.2, 0.3, cast, 0, (tipY + 0.2) / 2 - 0.02, zEnd - 0.2, rig);
+  box(combW + 0.14, 0.04, 0.2, brass, 0, tipY + 0.065, zEnd - 0.12, rig);
+  // spring barrel (right) and air-brake governor fan (left)
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.32, 40), brass); barrel.rotation.x = Math.PI / 2; barrel.position.set(drumLen / 2 + 0.55, 0.55, zc + 0.3); barrel.castShadow = true; rig.add(barrel);
+  fan = new THREE.Group(); fan.position.set(-drumLen / 2 - 0.55, 0.75, zc + 0.3); rig.add(fan);
+  const fs = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.6, 8), steel); fs.position.y = -0.25; fan.add(fs);
+  box(0.42, 0.16, 0.012, brass, 0, 0, 0, fan);
+  box(0.1, 0.45, 0.1, cast, -drumLen / 2 - 0.55, 0.36, zc + 0.3, rig);
+  crank = new THREE.Group(); crank.position.set(Wb / 2 + 0.05, 0.6, zc + 0.3); rig.add(crank);
+  { const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.18, 10), brass); sh.rotation.z = Math.PI / 2; sh.position.x = 0.09; crank.add(sh);
+    box(0.04, 0.32, 0.07, brass, 0.19, 0.1, 0, crank);
+    const kn = new THREE.Mesh(new THREE.SphereGeometry(0.06, 14, 10), honey); kn.position.set(0.24, 0.24, 0); crank.add(kn); }
+  rig.rotation.y = Math.PI; // drum faces the viewer, comb behind it
+  lantern.position.set(-0.5, 3.2, -zc + 3); lantern2.position.set(2.5, 2.4, -zc + 1.5);
+  tgt.set(0, 0.7, -zc); dist = Wb * 1.0 + 3; ph = 0.98; th = 0.35; updCam();
+  $('info').textContent = `${n} teeth · ${nameOf(lo)} – ${nameOf(hi)}`;
+}
+const dummy = new THREE.Object3D();
+function updatePins(st){
+  if (!pins) return;
+  let k = 0;
+  if (song && song.ev.length){
+    const P = 2 * Math.PI / MB.omega, ev = song.ev, a = st - 0.1 * P, b = st + 0.82 * P;
+    let l = 0, h = ev.length; while (l < h){ const mid = (l + h) >> 1; if (ev[mid].t < a) l = mid + 1; else h = mid; }
+    for (let i = l; i < ev.length && ev[i].t <= b && k < MAXPINS; i++){
+      for (const [m] of ev[i].notes){ const t = bellByMidi.get(m); if (!t || k >= MAXPINS) continue;
+        dummy.position.set(t.x, 0, 0); dummy.rotation.set(MB.bp - MB.omega * ev[i].t, 0, 0); dummy.updateMatrix(); pins.setMatrixAt(k++, dummy.matrix); }
+    }
+  }
+  pins.count = k; pins.instanceMatrix.needsUpdate = true;
+  drum.rotation.x = MB.omega * st; // pins roll over the top toward the comb
+}
+
+function buildCarillon(lo, hi){
+  newRig(lo, hi); floor.material = floorStone; shadowFit(16, 20); th = 0.5; ph = 1.28;
+  lantern.position.set(0, 3, 5);
+  const n = hi - lo + 1, W = Math.max(8, Math.min(14, 6 + n * 0.11));
+  // bell sizes: diameter falls with pitch (softened so the trebles stay visible)
+  const list = []; for (let m = lo; m <= hi; m++){ const d = 1.7 * Math.pow(2, -(m - lo) / 12 * 0.55); list.push({ m, d, s: d / 1.07 }); }
+  const tiers = []; let cur = [], w = 0;
+  for (const b of list){ const need = b.d * 1.12 + 0.06; if (w + need > W && cur.length){ tiers.push(cur); cur = []; w = 0; } cur.push(b); w += need; }
+  if (cur.length) tiers.push(cur);
+  let y = 2.9;
+  for (const t of tiers){
+    const th = Math.max(...t.map(b => b.s * 1.17)), beamY = y + th + 0.15;
+    box(W + 1.2, 0.2, 0.3, wood, 0, beamY + 0.1, 0, rig);
+    const tot = t.reduce((a, b) => a + b.d * 1.12 + 0.06, 0); let x = -tot / 2;
+    t.forEach((b, i) => {
+      const bx = x + (b.d * 1.12 + 0.06) / 2; x += b.d * 1.12 + 0.06;
+      const bz = (i % 2 ? 0.12 : -0.12) * b.d, gy = beamY - 1.16 * b.s;
+      const g = new THREE.Group(); g.position.set(bx, gy, bz); rig.add(g);
+      const mat = new THREE.MeshStandardMaterial({ color: 0xb17a3c, metalness: 0.92, roughness: 0.3, emissive: 0xffa94d, emissiveIntensity: 0, side: THREE.DoubleSide });
+      mat.color.convertSRGBToLinear(); mat.emissive.convertSRGBToLinear();
+      const mesh = new THREE.Mesh(bellGeo, mat); mesh.scale.setScalar(b.s); mesh.castShadow = true; g.add(mesh);
+      const crown = new THREE.Mesh(crownGeo, iron); crown.scale.setScalar(b.s); g.add(crown);
+      const pivot = new THREE.Group(); pivot.position.y = 0.92 * b.s; g.add(pivot);
+      const L = 0.74 * b.s;
+      const rod = new THREE.Mesh(rodGeo, iron); rod.scale.set(b.s * 1.4, L, b.s * 1.4); pivot.add(rod);
+      const ball = new THREE.Mesh(ballGeo, iron); ball.scale.setScalar(0.075 * b.s); ball.position.y = -L; pivot.add(ball);
+      mesh.userData.m = b.m;
+      const bell = { m: b.m, s: b.s, group: g, mesh, mat, pivot, hits: [], T: ringTime(b.m), mouth: new THREE.Vector3(bx, gy + 0.05 * b.s, bz) };
+      bells.push(bell); bellByMidi.set(b.m, bell);
+    });
+    y = beamY + 0.35;
+  }
+  const topY = y;
+  // bell frame posts and tower
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]){
+    box(0.28, topY + 0.4, 0.28, wood, sx * (W / 2 + 0.45), (topY + 0.4) / 2, sz * 0.55, rig);
+    box(0.9, topY + 2.2, 0.9, stone, sx * (W / 2 + 3.2), (topY + 2.2) / 2, sz * 6.5, rig);
+  }
+  box(W + 1.2, 0.2, 1.4, wood, 0, 2.75, 0, rig);
+  const roof = new THREE.Mesh(new THREE.ConeGeometry((W / 2 + 3.7) * 1.42, 5, 4, 1, true), new THREE.MeshStandardMaterial({ color: 0x3f6a63, roughness: 0.7, metalness: 0.3, side: THREE.DoubleSide }));
+  roof.material.color.convertSRGBToLinear(); roof.rotation.y = Math.PI / 4; roof.position.y = topY + 2.2 + 2.5; roof.scale.z = 7 / (W / 2 + 3.2); rig.add(roof);
+  // baton clavier
+  const nat = []; for (let m = lo; m <= hi; m++) if (!isBlack(m)) nat.push(m);
+  const SP = 0.19, cw = nat.length * SP, xOf = new Map();
+  nat.forEach((m, i) => xOf.set(m, -cw / 2 + SP * (i + 0.5)));
+  for (let m = lo; m <= hi; m++) if (isBlack(m)) xOf.set(m, ((xOf.get(m - 1) ?? xOf.get(m + 1) - SP) + (xOf.get(m + 1) ?? xOf.get(m - 1) + SP)) / 2);
+  const CZ = 4.2;
+  box(cw + 0.5, 0.8, 1.1, woodDark, 0, 0.4, CZ + 0.15, rig);
+  box(cw + 0.5, 1.6, 0.12, woodDark, 0, 1.6, CZ - 0.45, rig);
+  box(Math.min(cw, 3), 0.12, 0.6, woodDark, 0, 0.5, CZ + 1.4, rig);
+  box(cw + 0.4, 0.08, 0.35, wood, 0, 2.45, 2.4, rig);
+  for (const b of bells){
+    const blk = isBlack(b.m), x = xOf.get(b.m);
+    const by = blk ? 1.12 : 0.92, bz = blk ? CZ - 0.05 : CZ + 0.3;
+    const bt = box(blk ? 0.1 : 0.12, 0.08, blk ? 0.42 : 0.6, blk ? woodDark : woodLight, x, by, bz, rig);
+    if (blk){ const s = box(0.03, 0.18, 0.03, iron, x, by - 0.1, bz, rig); s.castShadow = false; }
+    bt.userData.m = b.m; b.baton = bt; b.pick = [b.mesh, bt]; b.pan = b.group.position.x / 7; b.by = by; b.cx = x;
+    b.wireA = new THREE.Vector3(x, by, CZ - 0.4); b.wireB = new THREE.Vector3(x, 2.45, 2.4);
+  }
+  // wires: baton → roller board → clapper
+  const pos = new Float32Array(bells.length * 12), col = new Float32Array(bells.length * 12);
+  bells.forEach((b, i) => { pos.set([b.wireA.x, b.wireA.y, b.wireA.z, b.wireB.x, b.wireB.y, b.wireB.z, b.wireB.x, b.wireB.y, b.wireB.z, b.mouth.x, b.mouth.y, b.mouth.z], i * 12); });
+  wireGeo = new THREE.BufferGeometry();
+  wireGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  wireGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  wireLines = new THREE.LineSegments(wireGeo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8 }));
+  wireLines.visible = $('wires').checked; rig.add(wireLines);
+  lantern2.position.set(0, topY * 0.55, 2.2);
+  tgt.set(0, topY * 0.45, 1.2); dist = Math.max(topY, W) * 1.15 + 6; updCam();
+  $('info').textContent = `${bells.length} bells · ${nameOf(lo)} – ${nameOf(hi)}`;
+}
+
+/* ---------------- camera orbit ---------------- */
+const tgt = new THREE.Vector3(); let th = 0.5, ph = 1.28, dist = 20, auto = false;
+function updCam(){ cam.position.set(tgt.x + dist * Math.sin(ph) * Math.sin(th), tgt.y + dist * Math.cos(ph), tgt.z + dist * Math.sin(ph) * Math.cos(th)); cam.lookAt(tgt); }
+const ptrs = new Map(); let downAt = null, moved = 0, pinch0 = 0;
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, b: e.button, sh: e.shiftKey }); downAt = { x: e.clientX, y: e.clientY }; moved = 0;
+  if (ptrs.size === 2){ const [a, b] = [...ptrs.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); } });
+canvas.addEventListener('pointermove', e => {
+  const p = ptrs.get(e.pointerId);
+  if (!p){ hover(e); return; }
+  const dx = e.clientX - p.x, dy = e.clientY - p.y; moved += Math.abs(dx) + Math.abs(dy);
+  if (ptrs.size === 2){ p.x = e.clientX; p.y = e.clientY; const [a, b] = [...ptrs.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); if (pinch0){ dist = Math.max(3, Math.min(70, dist * pinch0 / d)); } pinch0 = d; }
+  else if (p.b === 2 || p.sh){ const r = new THREE.Vector3().setFromMatrixColumn(cam.matrix, 0), u = new THREE.Vector3().setFromMatrixColumn(cam.matrix, 1); const k = dist * 0.0016; tgt.addScaledVector(r, -dx * k).addScaledVector(u, dy * k); }
+  else { th -= dx * 0.005; ph = Math.max(0.15, Math.min(1.62, ph - dy * 0.005)); }
+  p.x = e.clientX; p.y = e.clientY; updCam();
+});
+const endPtr = e => { const p = ptrs.get(e.pointerId); ptrs.delete(e.pointerId); if (p && moved < 6 && p.b === 0 && downAt) clickStrike(e); };
+canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointercancel', e => ptrs.delete(e.pointerId));
+canvas.addEventListener('wheel', e => { e.preventDefault(); dist = Math.max(3, Math.min(70, dist * Math.exp(e.deltaY * 0.001))); updCam(); }, { passive: false });
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), tip = $('tip');
+function pick(e){
+  const r = canvas.getBoundingClientRect(); ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+  ray.setFromCamera(ndc, cam);
+  const hit = ray.intersectObjects(bells.flatMap(b => b.pick), false)[0];
+  return hit ? bellByMidi.get(hit.object.userData.m) : null;
+}
+function hover(e){ const b = pick(e); if (b){ tip.style.display = 'block'; tip.textContent = nameOf(b.m); tip.style.left = e.clientX + 16 + 'px'; tip.style.top = e.clientY + 12 + 'px'; canvas.style.cursor = 'pointer'; } else { tip.style.display = 'none'; canvas.style.cursor = ''; } }
+function clickStrike(e){ const b = pick(e); if (!b) return; initAudio(); ac.resume(); strike(b, 0.85, ac.currentTime + 0.06); }
+function strike(b, v, when){ b.hits.push({ t: when, v }); ring(b.m, v, when, b.pan); }
+
+/* ---------------- songs ---------------- */
+let raw = null, song = null, transpose = 0;
+function parseText(src){
+  const errs = []; let tempo = +$('bpm').value || 120;
+  src = src.replace(/\/\/[^\n]*/g, '');
+  const tm = src.match(/\b(?:tempo|bpm)\s*[=:]\s*(\d+(?:\.\d+)?)/i);
+  if (tm){ tempo = +tm[1]; src = src.replace(tm[0], ''); $('bpm').value = tempo; }
+  let steps = src.includes(';') ? src.split(';') : src.split('\n');
+  while (steps.length && !steps[steps.length - 1].trim()) steps.pop();
+  const ACC = { '#': 1, 's': 1, '♯': 1, 'b': -1, '♭': -1, '': 0 }, PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  const notes = [];
+  steps.forEach((s, i) => {
+    for (const tok of s.split(/[\s,]+/).filter(Boolean)){
+      if (/^(-|_|\.|r|rest|x)$/i.test(tok)) continue;
+      const m = tok.match(/^([A-Ga-g])(#|s|♯|b|♭)?(-?\d)$/);
+      if (!m){ errs.push(`step ${i + 1}: "${tok}"`); continue; }
+      notes.push({ t: i * 60 / tempo, m: (+m[3] - octOff) * 12 + PC[m[1].toUpperCase()] + ACC[m[2] || ''], v: 0.8, ch: 0 });
+    }
+  });
+  return { notes, errs, title: 'Text notation', steps: steps.length, tempo };
+}
+function parseMidi(buf){
+  const d = new DataView(buf); let p = 0;
+  const str = (at, n) => { let s = ''; for (let i = 0; i < n; i++) s += String.fromCharCode(d.getUint8(at + i)); return s; };
+  if (str(0, 4) !== 'MThd') throw new Error('This is not a MIDI file.');
+  const hl = d.getUint32(4), nt = d.getUint16(10), div = d.getUint16(12); p = 8 + hl;
+  const notes = [], tempos = []; let name = '';
+  for (let t = 0; t < nt && p + 8 <= d.byteLength; t++){
+    const id = str(p, 4), len = d.getUint32(p + 4); p += 8; const end = Math.min(p + len, d.byteLength);
+    if (id !== 'MTrk'){ p = end; t--; continue; }
+    let tick = 0, rs = 0;
+    const vl = () => { let v = 0, b; do { b = d.getUint8(p++); v = (v << 7) | (b & 127); } while ((b & 128) && p < end); return v; };
+    while (p < end){
+      tick += vl(); if (p >= end) break;
+      let st = d.getUint8(p);
+      if (st & 0x80) p++; else if (rs) st = rs; else break;
+      if (st === 0xFF){ const ty = d.getUint8(p++), l = vl();
+        if (ty === 0x51 && l === 3) tempos.push([tick, (d.getUint8(p) << 16) | (d.getUint8(p + 1) << 8) | d.getUint8(p + 2)]);
+        else if (ty === 3 && !name && l) name = str(p, Math.min(l, 60)).replace(/[^\x20-\x7e]/g, '').trim();
+        p += l; }
+      else if (st === 0xF0 || st === 0xF7){ p += vl(); }
+      else { rs = st; const hi = st & 0xF0, ch = st & 15;
+        if (hi === 0xC0 || hi === 0xD0) p += 1;
+        else { const a = d.getUint8(p), b = d.getUint8(p + 1); p += 2; if (hi === 0x90 && b > 0) notes.push({ tick, m: a, v: b / 127, ch }); } }
+    }
+    p = end;
+  }
+  notes.sort((a, b) => a.tick - b.tick);
+  if (div & 0x8000){ const spt = 1 / ((256 - (div >> 8)) * (div & 255)); notes.forEach(n => n.t = n.tick * spt); }
+  else {
+    tempos.sort((a, b) => a[0] - b[0]);
+    const seg = [{ tick: 0, sec: 0, us: 500000 }];
+    for (const [tk, us] of tempos){ const s = seg[seg.length - 1]; seg.push({ tick: tk, sec: s.sec + (tk - s.tick) * s.us / 1e6 / div, us }); }
+    let k = 0;
+    for (const n of notes){ while (k + 1 < seg.length && seg[k + 1].tick <= n.tick) k++; const s = seg[k]; n.t = s.sec + (n.tick - s.tick) * s.us / 1e6 / div; }
+  }
+  if (!notes.length) throw new Error('No notes found in this MIDI file.');
+  return { notes, errs: [], title: name, midi: true };
+}
+function chanUI(){
+  const box = $('chanBox'), el = $('chans');
+  if (!raw.midi){ box.style.display = 'none'; return; }
+  const cnt = {}; raw.notes.forEach(n => cnt[n.ch] = (cnt[n.ch] || 0) + 1);
+  raw.on = raw.on || Object.fromEntries(Object.keys(cnt).map(c => [c, +c !== 9]));
+  el.innerHTML = Object.keys(cnt).map(c => `<label><input type="checkbox" data-ch="${c}" ${raw.on[c] ? 'checked' : ''}> Ch ${+c + 1}${+c === 9 ? ' (drums)' : ''} · ${cnt[c]}</label>`).join('');
+  box.style.display = '';
+}
+$('chans').addEventListener('change', e => { const c = e.target.dataset.ch; if (c == null) return; raw.on[c] = e.target.checked; prepare(true); });
+function prepare(keepPos){
+  const wasPlaying = playing, at = keepPos ? songTime() : 0;
+  stopPlay(false);
+  let ns = raw.notes.filter(n => !raw.midi || raw.on[n.ch]).map(n => ({ t: n.t, m: n.m + transpose, v: n.v })).filter(n => n.m >= 0 && n.m <= 127);
+  let lo, hi;
+  if ($('rangeMode').value === 'std'){ [lo, hi] = inst === 'box' ? [60, 96] : [48, 96]; ns.forEach(n => { while (n.m < lo) n.m += 12; while (n.m > hi) n.m -= 12; }); }
+  else if (ns.length){ const mn = Math.min(...ns.map(n => n.m)), mx = Math.max(...ns.map(n => n.m));
+    lo = Math.floor(mn / 12) * 12; hi = Math.max(lo + 24, Math.ceil((mx + 1) / 12) * 12); }
+  else { [lo, hi] = inst === 'box' ? [60, 96] : [48, 96]; }
+  if (lo !== rangeLo || hi !== rangeHi) build(lo, hi);
+  const ev = [];
+  for (const n of ns){ const last = ev[ev.length - 1];
+    if (last && n.t - last.t < 0.012){ if (!last.notes.some(x => x[0] === n.m)) last.notes.push([n.m, n.v]); }
+    else ev.push({ t: n.t, notes: [[n.m, n.v]] }); }
+  song = { ev, dur: ev.length ? ev[ev.length - 1].t + 2.5 : 0 };
+  pos = Math.min(at, song.dur); idx = ev.findIndex(e => e.t >= pos); if (idx < 0) idx = ev.length;
+  $('title').textContent = raw.title || ''; showTime();
+  if (wasPlaying && keepPos) play();
+}
+function load(r){
+  if (!r.notes.length && !r.errs.length){ setMsg('Nothing to play.', true); return; }
+  raw = r; chanUI(); prepare(false);
+  const extra = r.steps ? `${r.steps} steps at ${r.tempo} steps/min` : `${r.notes.length} notes`;
+  setMsg(r.errs.length ? `Skipped ${r.errs.length} unreadable token(s): ${r.errs.slice(0, 4).join(', ')}${r.errs.length > 4 ? '…' : ''}` : `Loaded: ${extra}. Press Play.`, r.errs.length > 0);
+}
+function setMsg(t, err){ const m = $('msg'); m.textContent = t; m.className = err ? 'err' : ''; }
+function openFile(f){
+  if (!f) return;
+  if (/\.txt$/i.test(f.name)){ f.text().then(t => { $('txt').value = t; const r = parseText(t); r.title = f.name.replace(/\.txt$/i, ''); load(r); }); return; }
+  f.arrayBuffer().then(b => { try { const r = parseMidi(b); r.title = r.title || f.name.replace(/\.(mid|midi|kar)$/i, ''); load(r); } catch (err){ setMsg(err.message, true); } });
+}
+$('file').addEventListener('change', e => { openFile(e.target.files[0]); e.target.value = ''; });
+$('loadTxt').addEventListener('click', () => load(parseText($('txt').value)));
+$('preset').addEventListener('change', e => { if (!PRESETS[e.target.value]) return; $('txt').value = PRESETS[e.target.value]; const r = parseText($('txt').value); r.title = e.target.selectedOptions[0].textContent; load(r); e.target.value = ''; });
+$('octConv').addEventListener('change', e => { octOff = +e.target.value; $('info').textContent = `${bells.length} ${inst === 'box' ? 'teeth' : 'bells'} · ${nameOf(rangeLo)} – ${nameOf(rangeHi)}`; if (raw && !raw.midi) load(parseText($('txt').value)); });
+$('rangeMode').addEventListener('change', () => raw && prepare(true));
+$('inst').addEventListener('change', e => { inst = e.target.value; voices.clear(); $('wireRow').style.display = inst === 'box' ? 'none' : '';
+  rangeLo = -1; if (raw) prepare(true); else build(...(inst === 'box' ? [60, 96] : [48, 96])); });
+const setT = d => { transpose = Math.max(-36, Math.min(36, transpose + d)); $('tVal').textContent = (transpose > 0 ? '+' : '') + transpose; if (raw) prepare(true); };
+$('tDown').addEventListener('click', () => setT(-1)); $('tUp').addEventListener('click', () => setT(1));
+let dragN = 0; const dropEl = $('drop');
+addEventListener('dragenter', e => { e.preventDefault(); dragN++; dropEl.style.display = 'flex'; });
+addEventListener('dragleave', () => { if (--dragN <= 0){ dragN = 0; dropEl.style.display = 'none'; } });
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => { e.preventDefault(); dragN = 0; dropEl.style.display = 'none'; openFile(e.dataTransfer.files[0]); });
+
+/* ---------------- transport ---------------- */
+let playing = false, startA = 0, pos = 0, idx = 0, speed = 1;
+const songTime = () => playing ? (ac.currentTime - startA) * speed : pos;
+function play(){
+  if (!song || !song.ev.length){ setMsg('Load a MIDI file or some notation first.', true); return; }
+  initAudio(); ac.resume();
+  if (pos >= song.dur - 0.01){ pos = 0; idx = 0; }
+  startA = ac.currentTime + 0.08 - pos / speed; playing = true; $('play').textContent = 'Pause';
+}
+function stopPlay(reset){ if (playing) pos = songTime(); playing = false; $('play').textContent = 'Play'; if (reset){ pos = 0; idx = 0; } showTime(); }
+$('play').addEventListener('click', () => playing ? stopPlay(false) : play());
+$('stop').addEventListener('click', () => stopPlay(true));
+$('bar').addEventListener('click', e => { if (!song) return; const r = e.currentTarget.getBoundingClientRect(); const t = (e.clientX - r.left) / r.width * song.dur;
+  const was = playing; stopPlay(false); pos = Math.max(0, t); idx = song.ev.findIndex(x => x.t >= pos); if (idx < 0) idx = song.ev.length; if (was) play(); showTime(); });
+$('speed').addEventListener('input', e => { const st = songTime(); speed = +e.target.value; $('spdVal').textContent = Math.round(speed * 100) + '%'; if (playing) startA = ac.currentTime - st / speed; });
+$('vol').addEventListener('input', e => { if (master) master.gain.value = +e.target.value; });
+$('rev').addEventListener('input', e => { if (wet) wet.gain.value = +e.target.value; });
+$('wires').addEventListener('change', e => { if (wireLines) wireLines.visible = e.target.checked; });
+$('spin').addEventListener('change', e => auto = e.target.checked);
+$('toggle').addEventListener('click', () => { const h = $('panel').classList.toggle('hide'); $('transport').classList.toggle('wide', h); $('toggle').classList.toggle('wide', h); });
+addEventListener('keydown', e => { if (e.code === 'Space' && !/TEXTAREA|INPUT|SELECT|BUTTON/.test(document.activeElement.tagName)){ e.preventDefault(); playing ? stopPlay(false) : play(); } });
+const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+function showTime(){ const d = song ? song.dur : 0, t = Math.min(songTime(), d); $('time').textContent = `${fmt(t)} / ${fmt(d)}`; $('fill').style.width = d ? (t / d * 100) + '%' : '0'; }
+
+/* ---------------- loop ---------------- */
+const stage = $('stage');
+new ResizeObserver(() => { const w = stage.clientWidth, h = stage.clientHeight; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }).observe(stage);
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let lastT = performance.now();
+function frame(now){
+  const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+  if (auto && !ptrs.size){ th += dt * 0.12; updCam(); }
+  if (playing){
+    const st = songTime(), ev = song.ev;
+    while (idx < ev.length && ev[idx].t <= st + 0.15 * speed){
+      const when = startA + ev[idx].t / speed;
+      if (when >= ac.currentTime - 0.02) for (const [m, v] of ev[idx].notes){ const b = bellByMidi.get(m); if (b) strike(b, v, Math.max(when, ac.currentTime)); }
+      idx++;
+    }
+    if (st >= song.dur){ playing = false; pos = song.dur; $('play').textContent = 'Play'; }
+    showTime();
+  }
+  const ta = ac ? ac.currentTime : 0, col = wireGeo && wireGeo.attributes.color, isBox = inst === 'box';
+  if (isBox){ updatePins(songTime()); if (playing){ fan.rotation.y += dt * 25 * speed; crank.rotation.x -= dt * 0.8 * speed; } }
+  bells.forEach((b, i) => {
+    const h = b.hits; while (h.length > 1 && h[1].t <= ta + 0.06) h.shift();
+    let a = 0, glow = 0, press = 0, wob = 0, lift = 0;
+    if (h.length){ const d = ta - h[0].t, v = h[0].v;
+      if (d >= -0.08 && d < 0){ const k = 1 + d / 0.08; a = HIT_A * k * k; press = k; lift = k * 0.05; }
+      else if (d >= 0){ a = HIT_A * Math.pow(Math.max(0, 1 - d / 0.32), 2); glow = v * Math.exp(-d * 3 / b.T); press = Math.max(0, 1 - d / 0.3);
+        wob = reduce ? 0 : Math.exp(-d * 5) * Math.sin(d * 55) * 0.02 * v;
+        lift = reduce ? 0 : 0.05 * (0.4 + 0.6 * v) * Math.exp(-d * 4 / b.T) * Math.cos(d * 2 * Math.PI * (b.fv || 0));
+        if (d > b.T + 0.3) h.shift(); } }
+    if (isBox){ b.pivot.rotation.x = -lift; b.mat.emissiveIntensity = glow * 0.5; return; }
+    b.pivot.rotation.x = -a; b.mat.emissiveIntensity = glow * 0.55; b.mesh.rotation.z = wob; b.mesh.rotation.x = wob * 0.6;
+    b.baton.position.y = b.by - press * 0.05;
+    if (col){ const r = 0.2 + glow * 0.3, g = 0.28 + glow * 0.75, bl = 0.3 + glow * 0.6; for (let j = 0; j < 4; j++) col.setXYZ(i * 4 + j, r, g, bl); }
+  });
+  if (col) col.needsUpdate = true;
+  renderer.render(scene, cam);
+  requestAnimationFrame(frame);
+}
+buildCarillon(48, 96);
+$('txt').value = PRESETS.west;
+{ const r = parseText(PRESETS.west); r.title = 'Westminster Quarters'; load(r); }
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
